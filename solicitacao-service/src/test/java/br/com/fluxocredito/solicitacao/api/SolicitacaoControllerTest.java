@@ -1,8 +1,10 @@
 package br.com.fluxocredito.solicitacao.api;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.is;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -12,11 +14,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import br.com.fluxocredito.solicitacao.Fixtures;
+import br.com.fluxocredito.solicitacao.aplicacao.NovaSolicitacao;
 import br.com.fluxocredito.solicitacao.aplicacao.SolicitacaoService;
 import br.com.fluxocredito.solicitacao.dominio.Solicitacao;
 import br.com.fluxocredito.solicitacao.dominio.SolicitacaoNaoEncontradaException;
@@ -41,6 +45,15 @@ class SolicitacaoControllerTest {
                 .andExpect(header().string("Location", "/api/v1/solicitacoes/" + s.getId()))
                 .andExpect(jsonPath("$.solicitacaoId", is(s.getId())))
                 .andExpect(jsonPath("$.mensagem", is(SolicitacaoAceitaResponse.MENSAGEM_PADRAO)));
+
+        var comando = ArgumentCaptor.forClass(NovaSolicitacao.class);
+        verify(service).criar(comando.capture());
+        NovaSolicitacao esperado = Fixtures.comando();
+        assertThat(comando.getValue().clienteId()).isEqualTo(esperado.clienteId());
+        assertThat(comando.getValue().produtoCodigo()).isEqualTo(esperado.produtoCodigo());
+        assertThat(comando.getValue().valorSolicitado()).isEqualByComparingTo(esperado.valorSolicitado());
+        assertThat(comando.getValue().email()).isEqualTo(esperado.email());
+        assertThat(comando.getValue().tokenDispositivo()).isEqualTo(esperado.tokenDispositivo());
     }
 
     @Test

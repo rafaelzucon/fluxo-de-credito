@@ -1,6 +1,7 @@
 package br.com.fluxocredito.motor;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -8,15 +9,22 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
+
+import br.com.fluxocredito.motor.regras.RegraLimiteDisponivel;
+import br.com.fluxocredito.motor.regras.RegraRestricaoCadastral;
+import br.com.fluxocredito.motor.regras.RegraScoreMinimo;
 
 class MotorDecisaoTest {
 
     private static final Instant AGORA = Instant.parse("2026-11-11T12:00:00Z");
 
     private final ConsultaFatoresElegibilidade fatores = mock(ConsultaFatoresElegibilidade.class);
-    private final MotorDecisao motor = new MotorDecisao(fatores, Clock.fixed(AGORA, ZoneOffset.UTC));
+    private final MotorDecisao motor = new MotorDecisao(fatores,
+            List.of(new RegraRestricaoCadastral(), new RegraScoreMinimo(), new RegraLimiteDisponivel()),
+            Clock.fixed(AGORA, ZoneOffset.UTC));
 
     @Test
     void aprovaClienteElegivel() {
@@ -32,7 +40,7 @@ class MotorDecisaoTest {
 
     @Test
     void valorIgualAoLimiteEAprovado() {
-        when(fatores.consultar("c")).thenReturn(new FatoresElegibilidade(MotorDecisao.SCORE_MINIMO,
+        when(fatores.consultar("c")).thenReturn(new FatoresElegibilidade(RegraScoreMinimo.SCORE_MINIMO,
                 new BigDecimal("5000"), false));
 
         assertThat(motor.decidir(solicitacao("5000.00")).decisao()).isEqualTo("APROVADA");
@@ -42,22 +50,28 @@ class MotorDecisaoTest {
     void restricaoCadastralTemPrioridade() {
         when(fatores.consultar("c")).thenReturn(new FatoresElegibilidade(100, BigDecimal.ONE, true));
 
-        assertNegada(motor.decidir(solicitacao("5000")), "Restrição cadastral");
+        assertNegada(motor.decidir(solicitacao("5000")), RegraRestricaoCadastral.MOTIVO);
     }
 
     @Test
     void scoreAbaixoDoMinimo() {
-        when(fatores.consultar("c")).thenReturn(new FatoresElegibilidade(MotorDecisao.SCORE_MINIMO - 1,
+        when(fatores.consultar("c")).thenReturn(new FatoresElegibilidade(RegraScoreMinimo.SCORE_MINIMO - 1,
                 new BigDecimal("10000"), false));
 
-        assertNegada(motor.decidir(solicitacao("5000")), "Score insuficiente");
+        assertNegada(motor.decidir(solicitacao("5000")), RegraScoreMinimo.MOTIVO);
     }
 
     @Test
     void valorAcimaDoLimite() {
         when(fatores.consultar("c")).thenReturn(new FatoresElegibilidade(800, new BigDecimal("4999.99"), false));
 
-        assertNegada(motor.decidir(solicitacao("5000")), "Valor acima do limite disponível");
+        assertNegada(motor.decidir(solicitacao("5000")), RegraLimiteDisponivel.MOTIVO);
+    }
+
+    @Test
+    void cadeiaVaziaNaoEPermitida() {
+        assertThatThrownBy(() -> new MotorDecisao(fatores, List.of(), Clock.systemUTC()))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     private static void assertNegada(DecisaoTomada d, String motivo) {

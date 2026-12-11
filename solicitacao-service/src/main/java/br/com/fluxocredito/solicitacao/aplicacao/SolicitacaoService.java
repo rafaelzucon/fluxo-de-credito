@@ -7,12 +7,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
-import br.com.fluxocredito.solicitacao.api.NovaSolicitacaoRequest;
+import br.com.fluxocredito.solicitacao.aplicacao.porta.PublicadorSolicitacaoCriada;
 import br.com.fluxocredito.solicitacao.dominio.Solicitacao;
 import br.com.fluxocredito.solicitacao.dominio.SolicitacaoNaoEncontradaException;
 import br.com.fluxocredito.solicitacao.dominio.SolicitacaoRepository;
 import br.com.fluxocredito.solicitacao.eventos.SolicitacaoCriada;
-import br.com.fluxocredito.solicitacao.infra.kafka.PublicadorSolicitacaoCriada;
 
 /**
  * Grava a solicitação e publica SolicitacaoCriada. A gravação é confirmada antes da publicação para que a
@@ -34,9 +33,15 @@ public class SolicitacaoService {
         this.clock = clock;
     }
 
-    public Solicitacao criar(NovaSolicitacaoRequest request) {
-        Solicitacao solicitacao = repository.save(Solicitacao.nova(request.clienteId(), request.produtoCodigo(),
-                request.valorSolicitado(), request.email(), request.tokenDispositivo(), clock.instant()));
+    public Solicitacao criar(NovaSolicitacao comando) {
+        Solicitacao solicitacao = repository.save(Solicitacao.builder()
+                .clienteId(comando.clienteId())
+                .produtoCodigo(comando.produtoCodigo())
+                .valorSolicitado(comando.valorSolicitado())
+                .email(comando.email())
+                .tokenDispositivo(comando.tokenDispositivo())
+                .criadoEm(clock.instant())
+                .build());
         try {
             publicador.publicar(SolicitacaoCriada.de(solicitacao));
             log.info("Solicitação {} criada e publicada", solicitacao.getId());

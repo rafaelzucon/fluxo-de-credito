@@ -7,14 +7,11 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 
-import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
-import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -23,18 +20,15 @@ import tools.jackson.databind.json.JsonMapper;
 
 import br.com.fluxocredito.solicitacao.Fixtures;
 import br.com.fluxocredito.solicitacao.config.AppProperties;
-import br.com.fluxocredito.solicitacao.config.CircuitBreakers;
 import br.com.fluxocredito.solicitacao.eventos.SolicitacaoCriada;
 
-class PublicadorSolicitacaoCriadaTest {
+class PublicadorSolicitacaoCriadaKafkaTest {
 
     @SuppressWarnings("unchecked")
     private final KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
     private final JsonMapper json = JsonMapper.builder().build();
-    private final CircuitBreakerRegistry registry = CircuitBreakerRegistry.ofDefaults();
-    private final AppProperties props = new AppProperties(
-            new AppProperties.Kafka("solicitacao-criada", "decisao-tomada", Duration.ofSeconds(1)), null);
-    private final PublicadorSolicitacaoCriada publicador = new PublicadorSolicitacaoCriada(kafka, json, registry, props);
+    private final PublicadorSolicitacaoCriadaKafka publicador =
+            new PublicadorSolicitacaoCriadaKafka(kafka, json, props(Duration.ofSeconds(1)));
 
     @Test
     void publicaComAChaveDaSolicitacao() {
@@ -50,32 +44,24 @@ class PublicadorSolicitacaoCriadaTest {
     }
 
     @Test
-    void falhaNoBrokerViraFalhaPublicacaoEContaNoCircuito() {
+    void falhaNoBrokerViraFalhaPublicacao() {
         when(kafka.send(anyString(), anyString(), anyString()))
                 .thenReturn(CompletableFuture.failedFuture(new RuntimeException("broker indisponível")));
 
         assertThatThrownBy(() -> publicador.publicar(SolicitacaoCriada.de(Fixtures.solicitacao())))
                 .isInstanceOf(FalhaPublicacaoException.class);
-        assertThat(registry.circuitBreaker(CircuitBreakers.KAFKA_PRODUCER).getMetrics().getNumberOfFailedCalls())
-                .isEqualTo(1);
-    }
-
-    @Test
-    void circuitoAbertoFalhaRapidoSemChamarOKafka() {
-        registry.circuitBreaker(CircuitBreakers.KAFKA_PRODUCER).transitionToOpenState();
-
-        assertThatThrownBy(() -> publicador.publicar(SolicitacaoCriada.de(Fixtures.solicitacao())))
-                .isInstanceOf(CallNotPermittedException.class);
-        verifyNoInteractions(kafka);
     }
 
     @Test
     void timeoutViraFalhaPublicacao() {
         when(kafka.send(anyString(), anyString(), any())).thenReturn(new CompletableFuture<>());
-        var rapido = new PublicadorSolicitacaoCriada(kafka, json, registry, new AppProperties(
-                new AppProperties.Kafka("solicitacao-criada", "decisao-tomada", Duration.ofMillis(10)), null));
+        var rapido = new PublicadorSolicitacaoCriadaKafka(kafka, json, props(Duration.ofMillis(10)));
 
         assertThatThrownBy(() -> rapido.publicar(SolicitacaoCriada.de(Fixtures.solicitacao())))
                 .isInstanceOf(FalhaPublicacaoException.class);
+    }
+
+    private static AppProperties props(Duration timeout) {
+        return new AppProperties(new AppProperties.Kafka("solicitacao-criada", "decisao-tomada", timeout), null);
     }
 }

@@ -14,12 +14,13 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 import br.com.fluxocredito.solicitacao.aplicacao.ProcessadorDecisao;
+import br.com.fluxocredito.solicitacao.dominio.DecisaoJaRegistradaException;
 import br.com.fluxocredito.solicitacao.eventos.DecisaoTomada;
 
 /**
  * Consome DecisaoTomada. Falhas vão para decisao-tomada-retry e, esgotadas as tentativas, para
  * decisao-tomada-dlt. Com o circuit breaker sns-publisher aberto, o retry é bloqueante (ver KafkaConfig)
- * e não consome tentativas.
+ * e não consome tentativas. Payload inválido e decisão para solicitação já decidida vão direto para o DLT.
  */
 @Component
 public class ConsumidorDecisaoTomada {
@@ -44,7 +45,7 @@ public class ConsumidorDecisaoTomada {
             // Quem subir primeiro cria o tópico principal; todos usam o mesmo número de partições.
             numPartitions = "3",
             dltTopicSuffix = "-dlt",
-            exclude = MensagemInvalidaException.class)
+            exclude = {MensagemInvalidaException.class, DecisaoJaRegistradaException.class})
     @KafkaListener(id = LISTENER_ID, idIsGroup = false, groupId = "solicitacao-service",
             topics = "${app.kafka.topico-decisao-tomada}")
     public void consumir(String payload) {

@@ -17,12 +17,12 @@ import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import org.junit.jupiter.api.Test;
 
 import br.com.fluxocredito.solicitacao.Fixtures;
+import br.com.fluxocredito.solicitacao.aplicacao.porta.PublicadorSolicitacaoCriada;
 import br.com.fluxocredito.solicitacao.config.CircuitBreakers;
 import br.com.fluxocredito.solicitacao.dominio.Solicitacao;
 import br.com.fluxocredito.solicitacao.dominio.SolicitacaoRepository;
 import br.com.fluxocredito.solicitacao.dominio.StatusSolicitacao;
 import br.com.fluxocredito.solicitacao.infra.kafka.FalhaPublicacaoException;
-import br.com.fluxocredito.solicitacao.infra.kafka.PublicadorSolicitacaoCriada;
 
 class RepublicadorSolicitacoesPendentesTest {
 

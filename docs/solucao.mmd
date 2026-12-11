@@ -1,0 +1,121 @@
+%%{init: {"theme": "dark", "flowchart": {"curve": "basis", "nodeSpacing": 30, "rankSpacing": 55}}}%%
+flowchart TB
+    classDef app fill:#0D2B45,stroke:#64B5F6,color:#E3F2FD
+    classDef svc fill:#0F3320,stroke:#66BB6A,color:#E8F5E9
+    classDef porta fill:#12303A,stroke:#4DD0E1,color:#E0F7FA,stroke-dasharray:5 3
+    classDef adapter fill:#1B2A4A,stroke:#7986CB,color:#E8EAF6
+    classDef cb fill:#3A3410,stroke:#FDD835,stroke-width:3px,color:#FFFDE7
+    classDef obs fill:#3A1024,stroke:#F06292,color:#FCE4EC
+    classDef kafka fill:#2A1236,stroke:#BA68C8,color:#F3E5F5
+    classDef aws fill:#3A2E0A,stroke:#FFB300,color:#FFF8E1
+    classDef db fill:#263238,stroke:#90A4AE,color:#ECEFF1
+    classDef dlq fill:#3B1214,stroke:#EF5350,color:#FFEBEE
+    classDef ext fill:#3E2410,stroke:#FFA726,color:#FFF3E0
+
+    APP["📱 App mobile do cliente"]:::app
+
+    %% ------------------------------------------------------------------ solicitacao-service
+    subgraph SOL["solicitacao-service · Java 21 + Spring Boot · :8080"]
+        direction LR
+        API["API REST · SolicitacaoController<br/>POST /api/v1/solicitacoes → 202<br/>GET /api/v1/solicitacoes/{id}<br/><i>Request → comando NovaSolicitacao</i>"]:::svc
+        SVC["SolicitacaoService<br/><b>«Builder»</b> Solicitacao<br/><b>«Static Factory»</b> SolicitacaoCriada.de()"]:::svc
+        P_K(["<b>«Porta»</b> PublicadorSolicitacaoCriada"]):::porta
+        D_K{{"<b>«Decorator»</b> + Proxy de proteção<br/>🛡️ CB kafka-producer"}}:::cb
+        A_K["<b>«Adapter»</b> PublicadorSolicitacaoCriadaKafka"]:::adapter
+        REP["RepublicadorSolicitacoesPendentes<br/>@Scheduled 15s · Polling Publisher<br/>fallback PENDENTE_PUBLICACAO"]:::svc
+        C_D["ConsumidorDecisaoTomada<br/>@RetryableTopic · @DltHandler<br/>KafkaConfig <b>«Template Method»</b>:<br/>retry bloqueante com CB aberto"]:::svc
+        PR_D["ProcessadorDecisao · @Transactional<br/>chave de idempotência + guarda de transição<br/>(StatusSolicitacao.podeReceberDecisao)"]:::svc
+        P_S(["<b>«Porta»</b> PublicadorDecisaoCredito"]):::porta
+        D_S{{"<b>«Decorator»</b> + Proxy de proteção<br/>🛡️ CB sns-publisher"}}:::cb
+        A_S["<b>«Adapter»</b> PublicadorDecisaoSns"]:::adapter
+        O_S["ControleConsumidorDecisao<br/><b>«Observer»</b> do CB sns-publisher<br/>ABERTO: pausa · MEIO-ABERTO: retoma"]:::obs
+    end
+
+    %% ------------------------------------------------------------------ dados
+    subgraph ORA["Oracle 23 Free · FREEPDB1"]
+        direction TB
+        T_SOL[("schema solicitacao<br/>solicitacao (status, @Version)<br/>chave_idempotencia UNIQUE")]:::db
+        T_NOT[("schema notificacao<br/>envio_notificacao<br/>chave canal:solicitacao UNIQUE")]:::db
+    end
+
+    %% ------------------------------------------------------------------ Kafka
+    subgraph KAF["Apache Kafka 4 · KRaft · 3 partições · chave = solicitacaoId"]
+        direction LR
+        K_SC[["solicitacao-criada"]]:::kafka
+        K_SCR[["solicitacao-criada-retry"]]:::kafka
+        K_SCD[["solicitacao-criada-dlt"]]:::dlq
+        K_DT[["decisao-tomada"]]:::kafka
+        K_DTR[["decisao-tomada-retry"]]:::kafka
+        K_DTD[["decisao-tomada-dlt"]]:::dlq
+    end
+
+    %% ------------------------------------------------------------------ motor
+    subgraph MOT["motor-credito-simulador · :8082"]
+        direction TB
+        M_L["MotorCreditoListener<br/>@RetryableTopic · @DltHandler"]:::svc
+        M_C["MotorDecisao · <b>«Chain of Responsibility»</b><br/>RestricaoCadastral → ScoreMinimo → LimiteDisponivel<br/>(@Order 1 · 2 · 3; fim da cadeia = aprovada)"]:::svc
+    end
+
+    %% ------------------------------------------------------------------ AWS (LocalStack)
+    subgraph AWS["AWS · LocalStack (SNS + SQS)"]
+        direction LR
+        SNS{{"SNS decisao-credito<br/>fan-out · RawMessageDelivery"}}:::aws
+        Q_E[/"SQS fila-email<br/>visibility 30s"/]:::aws
+        Q_P[/"SQS fila-push<br/>visibility 30s"/]:::aws
+        DLQ_E[/"fila-email-dlq"/]:::dlq
+        DLQ_P[/"fila-push-dlq"/]:::dlq
+    end
+
+    %% ------------------------------------------------------------------ notificacao-service
+    subgraph NOT["notificacao-service · Java 21 + Spring Boot · :8081"]
+        direction LR
+        C_F["ConsumidorFilas<br/>@SqsListener fila-email / fila-push<br/>ack ON_SUCCESS"]:::svc
+        PR_N["ProcessadorNotificacao · @Transactional<br/><b>«Strategy»</b> EnumMap&lt;Canal, EnviadorNotificacao&gt;<br/>chave de idempotência por canal"]:::svc
+        D_N{{"<b>«Decorator»</b> EnviadorNotificacaoComCircuitBreaker<br/>🛡️ CB email-provider · 🛡️ CB push-provider"}}:::cb
+        A_E["<b>«Adapter»</b> EnviadorEmail<br/><b>«Template Method»</b> ModeloMensagemEmail"]:::adapter
+        A_P["<b>«Adapter»</b> EnviadorPush<br/><b>«Template Method»</b> ModeloMensagemPush"]:::adapter
+        O_N["ControleListeners<br/><b>«Observer»</b> dos CBs por canal<br/>ABERTO: para listener + ChangeMessageVisibility"]:::obs
+    end
+
+    MAIL["✉️ SMTP · Mailpit<br/>:1025 · UI :8025"]:::ext
+    PUSH["🔔 Provedor de push · WireMock<br/>POST /v1/push · :8089<br/>→ notificação no app"]:::ext
+
+    %% ------------------------------------------------------------------ caminho feliz
+    APP <-- "1 · solicita crédito · 202 Accepted + mensagem padrão" --> API
+    API --> SVC
+    SVC -- "2 · INSERT (PENDENTE)" --> T_SOL
+    SVC --> P_K --> D_K --> A_K
+    A_K -- "3 · SolicitacaoCriada" --> K_SC
+    K_SC -- "4" --> M_L --> M_C
+    M_C -- "5 · DecisaoTomada" --> K_DT
+    K_DT -- "6" --> C_D --> PR_D
+    PR_D -- "7 · chave + status (mesma transação)" --> T_SOL
+    PR_D --> P_S --> D_S --> A_S
+    A_S -- "8 · DecisaoCredito" --> SNS
+    SNS --> Q_E
+    SNS --> Q_P
+    Q_E -- "9" --> C_F
+    Q_P -- "9" --> C_F
+    C_F --> PR_N
+    PR_N -- "chave canal:solicitacao" --> T_NOT
+    PR_N --> D_N
+    D_N --> A_E
+    D_N --> A_P
+    A_E -- "10 · e-mail" --> MAIL
+    A_P -- "10 · push" --> PUSH
+
+    %% ordem visual das camadas
+    KAF ~~~ MOT
+    AWS ~~~ NOT
+
+    %% ------------------------------------------------------------------ resiliência
+    D_K -. "CB aberto / falha:<br/>PENDENTE_PUBLICACAO" .-> REP
+    REP -. "republica quando o CB não está aberto" .-> P_K
+    D_S -. "eventos de estado" .-> O_S
+    O_S -. "pause / resume" .-> C_D
+    D_N -. "eventos de estado" .-> O_N
+    O_N -. "stop / start" .-> C_F
+    K_SC -. "falha" .-> K_SCR -. "3 tentativas" .-> K_SCD
+    K_DT -. "falha" .-> K_DTR -. "3 tentativas · inválida ou já decidida: direto" .-> K_DTD
+    Q_E -. "maxReceiveCount 3" .-> DLQ_E
+    Q_P -. "maxReceiveCount 3" .-> DLQ_P

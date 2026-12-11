@@ -15,7 +15,7 @@ import br.com.fluxocredito.solicitacao.dominio.Solicitacao;
 import br.com.fluxocredito.solicitacao.dominio.SolicitacaoRepository;
 import br.com.fluxocredito.solicitacao.dominio.StatusSolicitacao;
 import br.com.fluxocredito.solicitacao.eventos.SolicitacaoCriada;
-import br.com.fluxocredito.solicitacao.infra.kafka.PublicadorSolicitacaoCriada;
+import br.com.fluxocredito.solicitacao.aplicacao.porta.PublicadorSolicitacaoCriada;
 
 /**
  * Fallback do circuit breaker kafka-producer: republica as solicitações PENDENTE_PUBLICACAO quando o

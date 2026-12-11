@@ -18,13 +18,13 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import br.com.fluxocredito.solicitacao.Fixtures;
+import br.com.fluxocredito.solicitacao.aplicacao.porta.PublicadorSolicitacaoCriada;
 import br.com.fluxocredito.solicitacao.dominio.Solicitacao;
 import br.com.fluxocredito.solicitacao.dominio.SolicitacaoNaoEncontradaException;
 import br.com.fluxocredito.solicitacao.dominio.SolicitacaoRepository;
 import br.com.fluxocredito.solicitacao.dominio.StatusSolicitacao;
 import br.com.fluxocredito.solicitacao.eventos.SolicitacaoCriada;
 import br.com.fluxocredito.solicitacao.infra.kafka.FalhaPublicacaoException;
-import br.com.fluxocredito.solicitacao.infra.kafka.PublicadorSolicitacaoCriada;
 
 class SolicitacaoServiceTest {
 
@@ -39,7 +39,7 @@ class SolicitacaoServiceTest {
 
     @Test
     void gravaAntesDePublicarEMantemPendente() {
-        Solicitacao s = service.criar(Fixtures.request());
+        Solicitacao s = service.criar(Fixtures.comando());
 
         var evento = ArgumentCaptor.forClass(SolicitacaoCriada.class);
         var ordem = org.mockito.Mockito.inOrder(repository, publicador);
@@ -48,6 +48,8 @@ class SolicitacaoServiceTest {
         assertThat(evento.getValue().solicitacaoId()).isEqualTo(s.getId());
         assertThat(evento.getValue().clienteId()).isEqualTo("cliente-1");
         assertThat(s.getStatus()).isEqualTo(StatusSolicitacao.PENDENTE);
+        assertThat(s.getCriadoEm()).isEqualTo(Fixtures.AGORA);
+        assertThat(s.getEmail()).isEqualTo("cliente@exemplo.com");
     }
 
     @Test
@@ -55,7 +57,7 @@ class SolicitacaoServiceTest {
         doThrow(CallNotPermittedException.createCallNotPermittedException(CircuitBreaker.ofDefaults("kafka-producer")))
                 .when(publicador).publicar(any());
 
-        Solicitacao s = service.criar(Fixtures.request());
+        Solicitacao s = service.criar(Fixtures.comando());
 
         assertThat(s.getStatus()).isEqualTo(StatusSolicitacao.PENDENTE_PUBLICACAO);
         verify(repository, times(2)).save(s);
@@ -65,7 +67,7 @@ class SolicitacaoServiceTest {
     void falhaNaPublicacaoDeixaPendentePublicacao() {
         doThrow(new FalhaPublicacaoException("timeout", null)).when(publicador).publicar(any());
 
-        Solicitacao s = service.criar(Fixtures.request());
+        Solicitacao s = service.criar(Fixtures.comando());
 
         assertThat(s.getStatus()).isEqualTo(StatusSolicitacao.PENDENTE_PUBLICACAO);
     }

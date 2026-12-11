@@ -3,7 +3,10 @@ package br.com.fluxocredito.notificacao.aplicacao;
 import br.com.fluxocredito.notificacao.dominio.Canal;
 import br.com.fluxocredito.notificacao.dominio.DecisaoCredito;
 
-/** Envia a decisão ao cliente por um canal. Implementações protegem a chamada ao provedor com um circuit breaker. */
+/**
+ * Strategy e porta de saída: envia a decisão ao cliente por um canal. Os adapters (EnviadorEmail, EnviadorPush)
+ * chegam ao ProcessadorNotificacao envolvidos pelo decorator EnviadorNotificacaoComCircuitBreaker.
+ */
 public interface EnviadorNotificacao {
 
     Canal canal();

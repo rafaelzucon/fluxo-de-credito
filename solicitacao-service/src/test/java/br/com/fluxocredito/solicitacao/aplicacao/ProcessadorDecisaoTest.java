@@ -17,20 +17,21 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import br.com.fluxocredito.solicitacao.Fixtures;
+import br.com.fluxocredito.solicitacao.aplicacao.porta.PublicadorDecisaoCredito;
 import br.com.fluxocredito.solicitacao.dominio.Decisao;
+import br.com.fluxocredito.solicitacao.dominio.DecisaoJaRegistradaException;
 import br.com.fluxocredito.solicitacao.dominio.Solicitacao;
 import br.com.fluxocredito.solicitacao.dominio.SolicitacaoNaoEncontradaException;
 import br.com.fluxocredito.solicitacao.dominio.SolicitacaoRepository;
 import br.com.fluxocredito.solicitacao.dominio.StatusSolicitacao;
 import br.com.fluxocredito.solicitacao.eventos.DecisaoCredito;
 import br.com.fluxocredito.solicitacao.infra.idempotencia.RegistroIdempotencia;
-import br.com.fluxocredito.solicitacao.infra.sns.PublicadorDecisaoSns;
 
 class ProcessadorDecisaoTest {
 
     private final RegistroIdempotencia idempotencia = mock(RegistroIdempotencia.class);
     private final SolicitacaoRepository repository = mock(SolicitacaoRepository.class);
-    private final PublicadorDecisaoSns sns = mock(PublicadorDecisaoSns.class);
+    private final PublicadorDecisaoCredito sns = mock(PublicadorDecisaoCredito.class);
     private final ProcessadorDecisao processador = new ProcessadorDecisao(idempotencia, repository, sns, Fixtures.CLOCK);
 
     @Test
@@ -66,6 +67,19 @@ class ProcessadorDecisaoTest {
 
         assertThatThrownBy(() -> processador.processar(Fixtures.decisao("s-1", Decisao.APROVADA)))
                 .isInstanceOf(SolicitacaoNaoEncontradaException.class);
+        verifyNoInteractions(sns);
+    }
+
+    @Test
+    void decisaoParaSolicitacaoJaDecididaNaoPublica() {
+        Solicitacao s = Fixtures.solicitacao();
+        s.registrarDecisao(Decisao.APROVADA, "ok", Fixtures.AGORA);
+        when(idempotencia.registrar(any())).thenReturn(true);
+        when(repository.findById(s.getId())).thenReturn(Optional.of(s));
+
+        assertThatThrownBy(() -> processador.processar(Fixtures.decisao(s.getId(), Decisao.NEGADA)))
+                .isInstanceOf(DecisaoJaRegistradaException.class);
+        assertThat(s.getStatus()).isEqualTo(StatusSolicitacao.APROVADA);
         verifyNoInteractions(sns);
     }
 

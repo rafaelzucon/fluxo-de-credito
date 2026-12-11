@@ -55,19 +55,8 @@ public class Solicitacao {
     protected Solicitacao() {
     }
 
-    public static Solicitacao nova(String clienteId, String produtoCodigo, BigDecimal valorSolicitado,
-                                   String email, String tokenDispositivo, Instant agora) {
-        var s = new Solicitacao();
-        s.id = UUID.randomUUID().toString();
-        s.clienteId = Objects.requireNonNull(clienteId);
-        s.produtoCodigo = Objects.requireNonNull(produtoCodigo);
-        s.valorSolicitado = Objects.requireNonNull(valorSolicitado);
-        s.email = Objects.requireNonNull(email);
-        s.tokenDispositivo = Objects.requireNonNull(tokenDispositivo);
-        s.status = StatusSolicitacao.PENDENTE;
-        s.criadoEm = agora;
-        s.atualizadoEm = agora;
-        return s;
+    public static Builder builder() {
+        return new Builder();
     }
 
     public void marcarPendentePublicacao(Instant agora) {
@@ -84,7 +73,17 @@ public class Solicitacao {
         }
     }
 
+    /**
+     * Registra a decisão do motor de crédito. Só é aceita enquanto a solicitação aguarda decisão
+     * (PENDENTE ou PENDENTE_PUBLICACAO): uma solicitação já decidida não muda de resultado.
+     *
+     * @throws DecisaoJaRegistradaException se a solicitação já foi decidida
+     */
     public void registrarDecisao(Decisao decisao, String motivo, Instant agora) {
+        Objects.requireNonNull(decisao);
+        if (!status.podeReceberDecisao()) {
+            throw new DecisaoJaRegistradaException(id, status, decisao);
+        }
         status = decisao.paraStatus();
         motivoDecisao = motivo;
         atualizadoEm = agora;
@@ -128,5 +127,69 @@ public class Solicitacao {
 
     public Instant getAtualizadoEm() {
         return atualizadoEm;
+    }
+
+    /**
+     * Builder: monta uma solicitação nova, sempre com id gerado, status PENDENTE e atualizadoEm = criadoEm.
+     * Valida os campos obrigatórios e o valor no build(), para que nenhuma instância inválida exista.
+     */
+    public static final class Builder {
+
+        private String clienteId;
+        private String produtoCodigo;
+        private BigDecimal valorSolicitado;
+        private String email;
+        private String tokenDispositivo;
+        private Instant criadoEm;
+
+        private Builder() {
+        }
+
+        public Builder clienteId(String clienteId) {
+            this.clienteId = clienteId;
+            return this;
+        }
+
+        public Builder produtoCodigo(String produtoCodigo) {
+            this.produtoCodigo = produtoCodigo;
+            return this;
+        }
+
+        public Builder valorSolicitado(BigDecimal valorSolicitado) {
+            this.valorSolicitado = valorSolicitado;
+            return this;
+        }
+
+        public Builder email(String email) {
+            this.email = email;
+            return this;
+        }
+
+        public Builder tokenDispositivo(String tokenDispositivo) {
+            this.tokenDispositivo = tokenDispositivo;
+            return this;
+        }
+
+        public Builder criadoEm(Instant criadoEm) {
+            this.criadoEm = criadoEm;
+            return this;
+        }
+
+        public Solicitacao build() {
+            var s = new Solicitacao();
+            s.id = UUID.randomUUID().toString();
+            s.clienteId = Objects.requireNonNull(clienteId, "clienteId");
+            s.produtoCodigo = Objects.requireNonNull(produtoCodigo, "produtoCodigo");
+            s.valorSolicitado = Objects.requireNonNull(valorSolicitado, "valorSolicitado");
+            if (valorSolicitado.signum() <= 0) {
+                throw new IllegalArgumentException("valorSolicitado deve ser positivo: " + valorSolicitado);
+            }
+            s.email = Objects.requireNonNull(email, "email");
+            s.tokenDispositivo = Objects.requireNonNull(tokenDispositivo, "tokenDispositivo");
+            s.criadoEm = Objects.requireNonNull(criadoEm, "criadoEm");
+            s.atualizadoEm = criadoEm;
+            s.status = StatusSolicitacao.PENDENTE;
+            return s;
+        }
     }
 }

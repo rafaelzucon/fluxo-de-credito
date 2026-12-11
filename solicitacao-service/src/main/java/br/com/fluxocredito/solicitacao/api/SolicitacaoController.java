@@ -27,7 +27,7 @@ public class SolicitacaoController {
 
     @PostMapping
     public ResponseEntity<SolicitacaoAceitaResponse> criar(@Valid @RequestBody NovaSolicitacaoRequest request) {
-        Solicitacao solicitacao = service.criar(request);
+        Solicitacao solicitacao = service.criar(request.paraComando());
         return ResponseEntity.accepted()
                 .location(URI.create("/api/v1/solicitacoes/" + solicitacao.getId()))
                 .body(SolicitacaoAceitaResponse.para(solicitacao.getId()));
