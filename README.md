@@ -207,10 +207,20 @@ O simulador do motor é determinístico, para facilitar testes manuais:
 ### Testes
 
 ```bash
-mvn verify
+mvn verify               # testes unitários + testes de integração (precisa de Docker)
+mvn verify -DskipITs     # só os testes unitários
 ```
 
-Os testes são unitários, com Mockito, `MockRestServiceServer` e `CircuitBreakerRegistry` em memória, e não precisam de infraestrutura.
+- **Testes unitários** (`*Test`, Surefire): usam Mockito, `MockRestServiceServer` e `CircuitBreakerRegistry` em memória, sem infraestrutura.
+- **Testes de integração** (`*IT`, Failsafe): sobem os serviços reais com [Testcontainers](https://testcontainers.com) e usam as mesmas imagens e o mesmo script de inicialização do LocalStack do `docker compose`. Sem Docker, eles são ignorados automaticamente (`@Testcontainers(disabledWithoutDocker = true)`).
+
+| Teste | Containers | O que verifica |
+|---|---|---|
+| `FluxoSolicitacaoIT` | Oracle, Kafka, LocalStack | API → Oracle → `solicitacao-criada`; decisão no Kafka → status atualizado → SNS com fan-out para as duas filas SQS; decisão duplicada e contraditória ignorada pela chave de idempotência; payload inválido direto no DLT |
+| `MotorCreditoIT` | Kafka | Cadeia de regras aprovando e negando via Kafka; payload inválido esgota o retry e cai no DLT |
+| `FluxoNotificacaoIT` | Oracle, LocalStack, Mailpit, WireMock | SNS → e-mail (Mailpit) e push (WireMock); mensagem duplicada não reenvia; com o provedor de push respondendo 503, o circuito abre e para o listener, e depois volta e entrega tudo sem nada ir para a DLQ |
+
+A primeira execução baixa as imagens (o Oracle tem cerca de 3 GB), e o Oracle leva por volta de 1 minuto para subir.
 
 ## Limitações conhecidas
 
